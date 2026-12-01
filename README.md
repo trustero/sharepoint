@@ -39,7 +39,7 @@ that asks only for the scopes that phase needs.
 | Phase | Switch | Who | Graph scopes requested at sign-in |
 | --- | --- | --- | --- |
 | A. App permissions + admin consent | `-SetupAppPermissions` | Global Administrator or Privileged Role Administrator | `Application.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All` |
-| B. Folder grants | `-SiteUrl` + `-folderPaths` | A site owner (Full Control on the site) | `Sites.FullControl.All` |
+| B. Folder grants | `-SiteUrl` + `-folderPaths` | A site owner (Full Control on the site) | `Sites.ReadWrite.All`, `Files.ReadWrite.All`, `Sites.FullControl.All` |
 
 Phase A runs once per app registration. Phase B runs whenever folders are
 added. One person with both roles can run both in a single command.
@@ -49,13 +49,15 @@ added. One person with both roles can run both in a single command.
 
 ### Why Phase B asks for `Sites.FullControl.All`
 
-Granting an application access to a folder breaks permission inheritance on
-that folder and writes a new access entry. Microsoft Graph treats this as
-managing permissions, not editing content, and only allows it under
-`Sites.FullControl.All`. With the content scopes (`Sites.ReadWrite.All`,
-`Files.ReadWrite.All`) the grant call returns `403 accessDenied` even for a
-Global Administrator who owns the site. See
-[Overview of Selected permissions](https://learn.microsoft.com/en-us/graph/permissions-selected-overview).
+`Sites.ReadWrite.All` and `Files.ReadWrite.All` cover looking up the site,
+the library and the folders. Granting an application access to a folder is a
+different operation: it breaks permission inheritance on that folder and
+writes a new access entry. Microsoft treats this as managing permissions,
+not editing content, and its
+[Selected permissions guide](https://learn.microsoft.com/en-us/graph/permissions-selected-overview)
+lists `Sites.FullControl.All` as the delegated scope for it. A sign-in
+without that scope can return `403 accessDenied` on the grant call even for
+a Global Administrator who owns the site.
 
 The scope does not widen what Trustero can do:
 
@@ -129,7 +131,8 @@ Phase A (`-SetupAppPermissions`):
 
 Phase B (`-SiteUrl` + `-folderPaths`):
 
-1. Signs in with `Sites.FullControl.All`.
+1. Signs in with `Sites.ReadWrite.All`, `Files.ReadWrite.All` and
+   `Sites.FullControl.All`.
 2. Resolves the site from its URL and the document library from `-DriveName`.
 3. For each folder, grants the app registration the `read` role on that
    folder.
@@ -161,5 +164,9 @@ Both phases are idempotent: rerunning skips anything already in place.
   `Sites.ReadWrite.All` and `Files.ReadWrite.All` reports the folder as
   granted anyway; the current script marks it as not granted and exits
   non-zero.
+  A sign-in may carry `Sites.FullControl.All` even when the script did not
+  ask for it, because a Graph token includes every scope already consented
+  for the Microsoft Graph Command Line Tools app in that tenant. That is
+  why an older copy can succeed in one tenant and return 403 in another.
 - **Trustero gets 403 on a file**: its folder was not granted. Rerun Phase B
   with that folder, or a parent folder, in `-folderPaths`.

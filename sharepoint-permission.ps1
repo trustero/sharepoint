@@ -127,16 +127,17 @@ if ($SetupAppPermissions) {
 # Phase B: grant the app read access to specific folders. The signed-in user
 # must own the site (Full Control), not hold a directory role.
 #
-# Sites.FullControl.All is required: adding an application permission to a
-# folder breaks permission inheritance and writes an access entry, which Graph
-# treats as managing permissions, not editing content. Sites.ReadWrite.All /
-# Files.ReadWrite.All alone return 403 accessDenied on the grant call. The
-# scope is delegated, so it never exceeds what the signed-in user can already
-# do on the site, and it is granted to Microsoft's "Graph Command Line Tools"
-# app, not to the Trustero app registration, which only ever receives the
-# read role on the listed folders.
+# Sites.ReadWrite.All / Files.ReadWrite.All cover the site, drive and folder
+# lookups. Sites.FullControl.All is for the grant itself: adding an
+# application permission to a folder breaks permission inheritance and writes
+# an access entry, which Microsoft's Selected-permissions guide lists under
+# Sites.FullControl.All, and a token without it has returned 403 accessDenied
+# on that call. The scope is delegated, so it never exceeds what the signed-in
+# user can already do on the site, and it is granted to Microsoft's "Graph
+# Command Line Tools" app, not to the Trustero app registration, which only
+# ever receives the read role on the listed folders.
 # ---------------------------------------------------------------------------
-Connect-MgGraph -Scopes "Sites.FullControl.All" -NoWelcome
+Connect-MgGraph -Scopes "Sites.ReadWrite.All", "Files.ReadWrite.All", "Sites.FullControl.All" -NoWelcome
 
 function Get-DriveByName {
     param (
