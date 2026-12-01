@@ -125,9 +125,18 @@ if ($SetupAppPermissions) {
 
 # ---------------------------------------------------------------------------
 # Phase B: grant the app read access to specific folders. The signed-in user
-# needs access to the site, not a directory role.
+# must own the site (Full Control), not hold a directory role.
+#
+# Sites.FullControl.All is required: adding an application permission to a
+# folder breaks permission inheritance and writes an access entry, which Graph
+# treats as managing permissions, not editing content. Sites.ReadWrite.All /
+# Files.ReadWrite.All alone return 403 accessDenied on the grant call. The
+# scope is delegated, so it never exceeds what the signed-in user can already
+# do on the site, and it is granted to Microsoft's "Graph Command Line Tools"
+# app, not to the Trustero app registration, which only ever receives the
+# read role on the listed folders.
 # ---------------------------------------------------------------------------
-Connect-MgGraph -Scopes "Sites.ReadWrite.All", "Files.ReadWrite.All" -NoWelcome
+Connect-MgGraph -Scopes "Sites.FullControl.All" -NoWelcome
 
 function Get-DriveByName {
     param (
@@ -176,7 +185,7 @@ foreach ($folderPath in $folderPathArray) {
         # the space gets double-encoded).
         $encodedPath = (($folderPath.Trim('/') -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/'
         $itemUri = if ($encodedPath) { "v1.0/drives/$($drive.Id)/root:/$encodedPath" } else { "v1.0/drives/$($drive.Id)/root" }
-        $item = Invoke-MgGraphRequest -Method GET -Uri $itemUri -OutputType PSObject
+        $item = Invoke-MgGraphRequest -Method GET -Uri $itemUri -OutputType PSObject -ErrorAction Stop
         Write-Host "Folder retrieved successfully: $folderPath" -ForegroundColor Cyan
         $item | Select-Object Id, Name, WebUrl | Format-Table -AutoSize | Out-Host
         # Microsoft documents grantedToV2 as the only accepted grantee shape on
@@ -189,7 +198,11 @@ foreach ($folderPath in $folderPathArray) {
                 }
             }
         }
-        $permission = New-MgDriveItemPermission -DriveId $drive.Id -DriveItemId $item.Id -BodyParameter $permissionParams
+        # -ErrorAction Stop: Graph SDK cmdlets do not honour the script's
+        # $ErrorActionPreference, so without it a 403 on the grant is printed
+        # and the script carries on and reports the folder as granted.
+        $permission = New-MgDriveItemPermission -DriveId $drive.Id -DriveItemId $item.Id -BodyParameter $permissionParams -ErrorAction Stop
+        if (-not $permission -or -not $permission.Id) { throw "Graph returned no permission for the folder." }
         $grantedApp = $permission.GrantedToV2.Application.Id
         if (-not $grantedApp) { $grantedApp = $permission.GrantedTo.Application.Id }
         if ($grantedApp -ne $appId) {
@@ -204,7 +217,7 @@ foreach ($folderPath in $folderPathArray) {
         }
     }
     catch {
-        Write-Host "Error retrieving folder: $folderPath. $_" -ForegroundColor Red
+        Write-Host "Error granting folder: $folderPath. $_" -ForegroundColor Red
         $itemsResult += [PSCustomObject]@{
             FolderPath      = $folderPath
             PermissionId    = $null

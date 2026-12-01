@@ -39,13 +39,39 @@ that asks only for the scopes that phase needs.
 | Phase | Switch | Who | Graph scopes requested at sign-in |
 | --- | --- | --- | --- |
 | A. App permissions + admin consent | `-SetupAppPermissions` | Global Administrator or Privileged Role Administrator | `Application.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All` |
-| B. Folder grants | `-SiteUrl` + `-folderPaths` | Anyone with access to the SharePoint site | `Sites.ReadWrite.All`, `Files.ReadWrite.All` |
+| B. Folder grants | `-SiteUrl` + `-folderPaths` | A site owner (Full Control on the site) | `Sites.FullControl.All` |
 
 Phase A runs once per app registration. Phase B runs whenever folders are
 added. One person with both roles can run both in a single command.
 
 > Cloud Application Administrator is **not** enough for Phase A. Microsoft
 > does not let that role consent to Microsoft Graph application permissions.
+
+### Why Phase B asks for `Sites.FullControl.All`
+
+Granting an application access to a folder breaks permission inheritance on
+that folder and writes a new access entry. Microsoft Graph treats this as
+managing permissions, not editing content, and only allows it under
+`Sites.FullControl.All`. With the content scopes (`Sites.ReadWrite.All`,
+`Files.ReadWrite.All`) the grant call returns `403 accessDenied` even for a
+Global Administrator who owns the site. See
+[Overview of Selected permissions](https://learn.microsoft.com/en-us/graph/permissions-selected-overview).
+
+The scope does not widen what Trustero can do:
+
+- It is a **delegated** scope: the token can do no more than the signed-in
+  person can already do in SharePoint, and only while they are signed in.
+- It is granted to Microsoft's own "Microsoft Graph Command Line Tools"
+  app, which is what `Connect-MgGraph` signs into, not to the Trustero app
+  registration. Trustero's app only ever receives `Sites.Selected`,
+  `Files.SelectedOperations.Selected` and the `read` role on the listed
+  folders.
+- The scope needs admin consent in most tenants. A Global Administrator can
+  consent in the sign-in dialog; leave "Consent on behalf of your
+  organization" unticked to limit it to their own account. The consent can be
+  revoked afterwards under Entra admin center → Enterprise applications →
+  Microsoft Graph Command Line Tools → Permissions; folder grants already
+  written stay in place.
 
 ## Usage
 
@@ -103,7 +129,7 @@ Phase A (`-SetupAppPermissions`):
 
 Phase B (`-SiteUrl` + `-folderPaths`):
 
-1. Signs in with `Sites.ReadWrite.All` and `Files.ReadWrite.All`.
+1. Signs in with `Sites.FullControl.All`.
 2. Resolves the site from its URL and the document library from `-DriveName`.
 3. For each folder, grants the app registration the `read` role on that
    folder.
@@ -121,10 +147,19 @@ Both phases are idempotent: rerunning skips anything already in place.
   must be exact, without a trailing page or library path.
 - **`Drive '<name>' not found`**: the document library name differs from
   `Documents`. Pass `-DriveName` with the library's display name.
-- **`Error retrieving folder`**: the path is relative to the library root and
+- **`Error granting folder` with `itemNotFound`**: the path is relative to the library root and
   case-sensitive. `/Shared Documents/...` is wrong when the library is already
   selected by `-DriveName`; use `/Folder` instead.
 - **`Insufficient privileges` during `-SetupAppPermissions`**: the signed-in
   user is not a Global Administrator or Privileged Role Administrator.
+- **`Access denied` / `403 accessDenied` on `New-MgDriveItemPermission`**: the
+  sign-in token lacks `Sites.FullControl.All`, or the signed-in user is not a
+  site owner. Check with `Get-MgContext | Select-Object -ExpandProperty Scopes`.
+  If the scope is missing, the tenant blocks user consent for it: have a
+  Global Administrator run Phase B, or consent to the scope once for the
+  person who runs it. An older copy of the script that asked only for
+  `Sites.ReadWrite.All` and `Files.ReadWrite.All` reports the folder as
+  granted anyway; the current script marks it as not granted and exits
+  non-zero.
 - **Trustero gets 403 on a file**: its folder was not granted. Rerun Phase B
   with that folder, or a parent folder, in `-folderPaths`.
