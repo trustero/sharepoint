@@ -25,14 +25,45 @@ $ErrorActionPreference = 'Stop'
 # Get-MgSite / Get-MgSiteDrive live in Microsoft.Graph.Sites; Get-MgDriveItem /
 # New-MgDriveItemPermission live in Microsoft.Graph.Files. Install what is
 # missing instead of failing later with "Get-MgSite is not recognized".
-$requiredModules = @('Microsoft.Graph.Authentication', 'Microsoft.Graph.Sites', 'Microsoft.Graph.Files')
+#
+# Every Microsoft.Graph.* submodule must be the same version. A Sites module
+# built against Authentication 2.42 fails with "Could not load file or
+# assembly 'Microsoft.Graph.Authentication, Version=2.42.0.0'" when another
+# Authentication version is loaded, which is what happens when only the
+# missing modules get installed at the latest release. So pin every module to
+# one version: the Authentication already loaded in this session (a loaded
+# assembly cannot be swapped), else the newest Authentication on disk, else
+# the latest from the gallery.
+$requiredModules = @('Microsoft.Graph.Sites', 'Microsoft.Graph.Files')
 if ($SetupAppPermissions) { $requiredModules += 'Microsoft.Graph.Applications' }
+
+function Get-NewestInstalledModule([string]$Name) {
+    Get-Module -ListAvailable -Name $Name | Sort-Object Version -Descending | Select-Object -First 1
+}
+
+$auth = Get-Module -Name Microsoft.Graph.Authentication | Sort-Object Version -Descending | Select-Object -First 1
+if (-not $auth) { $auth = Get-NewestInstalledModule Microsoft.Graph.Authentication }
+if (-not $auth) {
+    Write-Host "Installing PowerShell module Microsoft.Graph.Authentication (CurrentUser scope)..." -ForegroundColor Yellow
+    Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Force -AllowClobber
+    $auth = Get-NewestInstalledModule Microsoft.Graph.Authentication
+}
+$graphVersion = $auth.Version
+
+$stale = Get-Module -Name 'Microsoft.Graph.*' | Where-Object { $_.Version -ne $graphVersion }
+if ($stale) {
+    $list = ($stale | ForEach-Object { "$($_.Name) $($_.Version)" }) -join ', '
+    Write-Host "Microsoft.Graph modules of a different version than Microsoft.Graph.Authentication $graphVersion are already loaded ($list). Start a new PowerShell session and run the script again." -ForegroundColor Red
+    exit 1
+}
+
+Import-Module Microsoft.Graph.Authentication -RequiredVersion $graphVersion
 foreach ($m in $requiredModules) {
-    if (-not (Get-Module -ListAvailable -Name $m)) {
-        Write-Host "Installing PowerShell module $m (CurrentUser scope)..." -ForegroundColor Yellow
-        Install-Module $m -Scope CurrentUser -Force -AllowClobber
+    if (-not (Get-Module -ListAvailable -Name $m | Where-Object { $_.Version -eq $graphVersion })) {
+        Write-Host "Installing PowerShell module $m $graphVersion (CurrentUser scope)..." -ForegroundColor Yellow
+        Install-Module $m -RequiredVersion $graphVersion -Scope CurrentUser -Force -AllowClobber
     }
-    Import-Module $m
+    Import-Module $m -RequiredVersion $graphVersion
 }
 
 # ---------------------------------------------------------------------------
@@ -151,12 +182,19 @@ function Get-DriveByName {
 
 # Resolve the site by hostname + server-relative path (GET /sites/{host}:{path}).
 # This is exact; -Search is full-text and often returns nothing for a URL.
+# A failed lookup has been seen to print an error and fall through the catch,
+# leaving $site empty and the script reporting "Site Found" before failing
+# later on an empty SiteId. The null check below is the guard for that case.
 try {
     $uri = [Uri]$SiteUrl
-    $site = Get-MgSite -SiteId "$($uri.Host):$($uri.AbsolutePath.TrimEnd('/'))"
+    $site = Get-MgSite -SiteId "$($uri.Host):$($uri.AbsolutePath.TrimEnd('/'))" -ErrorAction Stop
 }
 catch {
     Write-Host "Site not found for '$SiteUrl'. Please check the URL and try again. $_" -ForegroundColor Red
+    exit 1
+}
+if (-not $site -or -not $site.Id) {
+    Write-Host "Site not found for '$SiteUrl'. Please check the URL and try again." -ForegroundColor Red
     exit 1
 }
 $siteId = $site.Id
