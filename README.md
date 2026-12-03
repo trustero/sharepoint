@@ -22,8 +22,10 @@ and the
 - The Microsoft Graph PowerShell modules `Microsoft.Graph.Authentication`,
   `Microsoft.Graph.Sites`, `Microsoft.Graph.Files` and, for
   `-SetupAppPermissions`, `Microsoft.Graph.Applications`. The script installs
-  any that are missing into the current user's profile; no admin rights on the
-  machine are needed. To preinstall them yourself:
+  any that are missing into the current user's profile, at the same version
+  as the installed `Microsoft.Graph.Authentication`; no admin rights on the
+  machine are needed. All four must be the same version. To preinstall them
+  yourself:
 
   ```powershell
   Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.Sites, Microsoft.Graph.Files, Microsoft.Graph.Applications -Scope CurrentUser
@@ -145,6 +147,17 @@ Both phases are idempotent: rerunning skips anything already in place.
 - **`The term 'Get-MgSite' is not recognized`**: the Graph modules are not
   installed. The current script installs them automatically; with an older
   copy run the `Install-Module` line under Prerequisites.
+- **`Could not load file or assembly 'Microsoft.Graph.Authentication, Version=...'`**
+  or **`Microsoft.Graph modules of a different version ... are already loaded`**:
+  the Graph submodules on the machine are mixed versions. Start a new
+  PowerShell session; the current script then installs matching versions. To
+  see what is installed, or to align them by hand:
+
+  ```powershell
+  Get-Module -ListAvailable Microsoft.Graph.* | Sort-Object Name, Version | Format-Table Name, Version, ModuleBase
+  Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.Sites, Microsoft.Graph.Files -Scope CurrentUser -Force -AllowClobber
+  ```
+
 - **`Site not found for '<url>'`**: check the URL. The script resolves the
   site by host and path, so `https://<tenant>.sharepoint.com/sites/<site>`
   must be exact, without a trailing page or library path.
