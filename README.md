@@ -103,8 +103,18 @@ A document library other than the default `Documents`:
 ./sharepoint-permission.ps1 -AppId <client-id> -SiteUrl https://<tenant>.sharepoint.com/sites/<site> -folderPaths '/Invoices' -DriveName 'FinanceDocs'
 ```
 
-Each command opens a browser window for Microsoft sign-in. Run the script
-again with more folders at any time; grants that already exist are skipped.
+Each command opens a browser window for Microsoft sign-in. On Windows the
+sign-in goes through the Web Account Manager (WAM) broker instead, which shows
+the Windows account picker. If that fails or never appears, add
+`-UseDeviceCode`: the script prints a URL and a code, and the sign-in is
+completed in any browser, on any device:
+
+```powershell
+./sharepoint-permission.ps1 -AppId <client-id> -SiteUrl https://<tenant>.sharepoint.com/sites/<site> -folderPaths '/Policies,/Evidence' -UseDeviceCode
+```
+
+Run the script again with more folders at any time; grants that already
+exist are skipped.
 
 ## Parameters
 
@@ -115,6 +125,7 @@ again with more folders at any time; grants that already exist are skipped.
 | `-SiteUrl` | Phase B | Full SharePoint site URL, e.g. `https://contoso.sharepoint.com/sites/finance`. |
 | `-folderPaths` | Phase B | Comma-separated folder paths relative to the document library root, e.g. `'/Policies,/Evidence/2026'`. Wrap in single quotes; folder names with spaces are fine. |
 | `-DriveName` | No | Document library name. Defaults to `Documents`. |
+| `-UseDeviceCode` | No | Sign in with a device code printed in the terminal instead of a browser window or the Windows WAM broker. |
 
 ## What the script does
 
@@ -158,6 +169,13 @@ Both phases are idempotent: rerunning skips anything already in place.
   Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.Sites, Microsoft.Graph.Files -Scope CurrentUser -Force -AllowClobber
   ```
 
+- **`Connect-MgGraph : InteractiveBrowserCredential authentication failed`**
+  on Windows, after the warning that sign-in by Web Account Manager (WAM) is
+  enabled: the WAM broker could not complete the sign-in. The window may be
+  hidden behind the terminal, blocked by a conditional access policy, or
+  unavailable on that machine. `Set-MgGraphOption -DisableLoginByWAM` does
+  not help with the SDK's default client ID. Run the script again with
+  `-UseDeviceCode` and finish the sign-in at the printed URL.
 - **`Site not found for '<url>'`**: check the URL. The script resolves the
   site by host and path, so `https://<tenant>.sharepoint.com/sites/<site>`
   must be exact, without a trailing page or library path.
