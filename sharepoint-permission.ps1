@@ -17,7 +17,15 @@ param(
     # App permissions (Phase A). Needs only -AppId. Requires Global Administrator
     # or Privileged Role Administrator.
     [Parameter(Mandatory = $true, ParameterSetName = 'AppPermissions', HelpMessage = "Add the Sites.Selected and Files.SelectedOperations.Selected application permissions to the app registration and grant admin consent.")]
-    [switch]$SetupAppPermissions
+    [switch]$SetupAppPermissions,
+
+    # Sign in with a device code (a URL and code printed in the terminal,
+    # completed in any browser) instead of the interactive browser or, on
+    # Windows, the Web Account Manager (WAM) broker. Use when Connect-MgGraph
+    # fails with "InteractiveBrowserCredential authentication failed", when the
+    # WAM window never appears, or on a machine without a browser.
+    [Parameter(Mandatory = $false)]
+    [switch]$UseDeviceCode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,7 +89,7 @@ $RequiredAppRoles   = @('Sites.Selected', 'Files.SelectedOperations.Selected')
 function Set-TrusteroAppPermissions {
     param([string]$AppId)
 
-    Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All" -NoWelcome
+    Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All" -NoWelcome -UseDeviceCode:$UseDeviceCode
 
     $app = Get-MgApplication -Filter "appId eq '$AppId'"
     if (-not $app) { throw "No app registration with Application (client) ID $AppId in this tenant." }
@@ -168,7 +176,7 @@ if ($SetupAppPermissions) {
 # Command Line Tools" app, not to the Trustero app registration, which only
 # ever receives the read role on the listed folders.
 # ---------------------------------------------------------------------------
-Connect-MgGraph -Scopes "Sites.ReadWrite.All", "Files.ReadWrite.All", "Sites.FullControl.All" -NoWelcome
+Connect-MgGraph -Scopes "Sites.ReadWrite.All", "Files.ReadWrite.All", "Sites.FullControl.All" -NoWelcome -UseDeviceCode:$UseDeviceCode
 
 function Get-DriveByName {
     param (
